@@ -13,6 +13,9 @@ ExecStart=/home/ubuntu/nifty_bot/.venv/bin/python bot.py
 # agar beech me crash ho to 10 sec baad dubara chalu:
 Restart=on-failure
 RestartSec=10
+# "stop" par bot ko graceful square-off ka time do (SIGTERM -> position band -> exit):
+KillSignal=SIGTERM
+TimeoutStopSec=120
 # .env WorkingDirectory me hona chahiye (config.py usi se keys padhta hai)
 
 [Install]

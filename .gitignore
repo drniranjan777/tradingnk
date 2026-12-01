@@ -9,3 +9,5 @@ __pycache__/
 nifty_5min.csv
 nifty_synth.csv
 backtest_trades.csv
+state.json
+trades.jsonl

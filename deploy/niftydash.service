@@ -1,0 +1,17 @@
+[Unit]
+Description=Nifty Bot Web Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# --- apne server ke hisaab se badlein ---
+User=ubuntu
+WorkingDirectory=/home/ubuntu/nifty_bot
+ExecStart=/home/ubuntu/nifty_bot/.venv/bin/python dashboard.py
+Restart=on-failure
+RestartSec=5
+# dashboard ko bot start/stop karne ke liye sudo chahiye -> /etc/sudoers.d/niftybot (DEPLOY.md dekhein)
+
+[Install]
+WantedBy=multi-user.target

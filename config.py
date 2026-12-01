@@ -45,6 +45,15 @@ TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID")
 CONFIRM_TIMEOUT_SEC = 90          # itne second me confirm nahi kiya to trade skip
 
+# ---------------- Web dashboard (optional) ----------------
+# Monitoring + start/stop panel. Password .env me rakhein.
+DASHBOARD_PASSWORD = _env("DASHBOARD_PASSWORD")       # login password (khaali = dashboard band)
+DASHBOARD_SECRET = _env("DASHBOARD_SECRET")           # session cookie secret (koi lamba random string)
+DASHBOARD_HOST = _env("DASHBOARD_HOST", "0.0.0.0")    # 0.0.0.0 = public; 127.0.0.1 = sirf localhost
+DASHBOARD_PORT = int(_env("DASHBOARD_PORT", "8080"))
+# systemd service name jise dashboard start/stop karega (deploy/niftybot.service)
+BOT_SERVICE = _env("BOT_SERVICE", "niftybot.service")
+
 # ---------------- Mode ----------------
 # True = PAPER TRADING (koi asli order nahi lagega). Kam se kam 2-3 hafte paper mode me chalayein.
 # Safety: default PAPER. Live jaane ke liye .env me PAPER_MODE=false karein (ya yahan False).

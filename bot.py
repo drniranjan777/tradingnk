@@ -5,7 +5,9 @@ Exit (SL / target / trailing / 3:15 square-off) bot khud karta hai aur aapko bat
 
 Chalane ke liye:  python bot.py   (market khulne se pehle, ~9:10 par)
 """
+import json
 import os
+import signal
 import time
 import traceback
 
@@ -13,6 +15,10 @@ import config
 import strategy
 import telegram_alert as tg
 from groww_client import Groww, now_ist, tick
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+STATE_PATH = os.path.join(_HERE, "state.json")
+TRADES_PATH = os.path.join(_HERE, "trades.jsonl")
 
 
 def market_closed_today():
@@ -55,6 +61,51 @@ class Bot:
                 f"SL {int(config.SL_PCT*100)}% | Target {int(config.TARGET_PCT*100)}% | "
                 f"Max {config.MAX_TRADES_PER_DAY} trades | Max loss ₹{config.MAX_DAILY_LOSS_RS}"
                 + ("\n⚠️ Aaj expiry day hai" if self.expiry_day else ""))
+        self.started = now_ist()
+        self.last_ltp = None
+        self.last_signal = None
+        self._stop = False
+        self._save_state()
+
+    # ---------------- dashboard state ----------------
+    def _position_view(self):
+        p = self.pos
+        if not p:
+            return None
+        ltp = self.last_ltp
+        upnl = round((ltp - p["entry"]) * p["qty"], 2) if ltp is not None else None
+        return {k: p[k] for k in ("symbol", "qty", "entry", "sl", "target", "side", "trailed")} \
+            | {"ltp": ltp, "upnl": upnl}
+
+    def _save_state(self, running=True):
+        data = {
+            "running": running, "pid": os.getpid(),
+            "mode": "PAPER" if config.PAPER_MODE else "LIVE",
+            "updated": now_ist().isoformat(timespec="seconds"),
+            "started": self.started.isoformat(timespec="seconds"),
+            "expiry_day": self.expiry_day,
+            "trades": self.trades, "max_trades": config.MAX_TRADES_PER_DAY,
+            "day_pnl": round(self.day_pnl, 2), "max_daily_loss": config.MAX_DAILY_LOSS_RS,
+            "remaining_budget": round(self.remaining_loss_budget(), 2),
+            "position": self._position_view(), "last_signal": self.last_signal,
+        }
+        try:
+            tmp = STATE_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, STATE_PATH)   # atomic
+        except Exception as e:
+            print(f"[state] save failed: {e}")
+
+    def _log_trade(self, p, exit_px, why, pnl):
+        rec = {"time": now_ist().isoformat(timespec="seconds"), "symbol": p["symbol"],
+               "side": p["side"], "qty": p["qty"], "entry": p["entry"],
+               "exit": round(exit_px, 2), "reason": why, "pnl": round(pnl, 2)}
+        try:
+            with open(TRADES_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except Exception as e:
+            print(f"[trades] log failed: {e}")
 
     # ---------------- entry ----------------
     def can_enter(self):
@@ -73,6 +124,7 @@ class Bot:
             return                      # nayi candle abhi bani nahi
         self.last_candle_time = last_t
         side, reason = strategy.get_signal(df)
+        self.last_signal = {"time": last_t.strftime("%H:%M"), "side": side, "reason": reason}
         print(f"{now_ist():%H:%M:%S} candle {last_t:%H:%M} -> {side or '-'} | {reason}")
         if side:
             self.propose_trade(side, reason)
@@ -146,6 +198,7 @@ class Bot:
     def manage(self):
         p = self.pos
         ltp = self.api.option_ltp(p["symbol"])
+        self.last_ltp = ltp
 
         # Live: exchange wala SL hit hua?
         if not config.PAPER_MODE:
@@ -186,16 +239,32 @@ class Bot:
             price = avg or price
         pnl = (price - p["entry"]) * p["qty"]
         self.day_pnl += pnl
+        self._log_trade(p, price, why, pnl)
         self.pos = None
+        self.last_ltp = None
         tg.send(f"{why}\n{p['symbol']} exit @ ₹{price:.2f}\nTrade P&L: ₹{pnl:,.0f} | "
                 f"Aaj ka P&L: ₹{self.day_pnl:,.0f} (charges alag)")
         if self.day_pnl <= -config.MAX_DAILY_LOSS_RS:
             tg.send("⛔ Daily max loss limit — aaj ke liye naye trade band.")
 
     # ---------------- loop ----------------
+    def _request_stop(self, *_):
+        self._stop = True
+
     def run(self):
+        # SIGTERM (systemctl stop / dashboard) ya Ctrl+C par graceful stop: position square-off
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                signal.signal(sig, self._request_stop)
+            except Exception:
+                pass
         while True:
             try:
+                if self._stop:
+                    tg.send("🛑 Manual STOP mila — band kar rahe hain.")
+                    if self.pos:
+                        self.close(self.api.option_ltp(self.pos["symbol"]), "🛑 Manual STOP — square-off")
+                    break
                 t = minutes_now()
                 if t >= hhmm("15:30"):
                     break
@@ -207,7 +276,9 @@ class Bot:
                 traceback.print_exc()
                 tg.send(f"⚠️ Bot error: {e}")
                 time.sleep(10)
+            self._save_state()
             time.sleep(config.POLL_SEC)
+        self._save_state(running=False)
         tg.send(f"📊 Din khatam. Trades: {self.trades} | P&L: ₹{self.day_pnl:,.0f} (charges alag)")
 
 

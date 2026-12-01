@@ -80,3 +80,59 @@ sudo systemctl stop niftybot.service       # rokna ho to
 - **Keys rotate**: deploy se pehle Groww key + Telegram token naye bana lein (purane kahin paste ho chuke ho to).
 - **systemd purana** (v240 se neeche) ho to timer me `Asia/Kolkata` suffix na chale — tab server ka
   timezone IST karein (`sudo timedatectl set-timezone Asia/Kolkata`) aur suffix hata dein.
+
+---
+
+# Web dashboard (optional)
+
+Monitoring + start/stop panel. `dashboard.py` = Flask app jo `state.json` (bot likhta hai) aur
+live Groww account padh kar dikhata hai, aur bot ko systemctl se start/stop karta hai.
+
+## 1. Password + secret set karein (.env)
+```bash
+# STRONG password (public URL par rahega). SECRET koi lamba random string.
+python3 - <<'PY'
+import secrets; print("DASHBOARD_SECRET=", secrets.token_hex(32), sep="")
+PY
+nano .env   # DASHBOARD_PASSWORD=... aur upar wala DASHBOARD_SECRET=... bharein
+```
+`DASHBOARD_PASSWORD` khaali hua to dashboard chalu hi nahi hoga (safety).
+
+## 2. Dashboard ko bot start/stop karne de (sudoers)
+```bash
+which systemctl                                   # path check (aam taur par /usr/bin/systemctl)
+sudo cp deploy/niftybot-sudoers /etc/sudoers.d/niftybot
+sudo chmod 440 /etc/sudoers.d/niftybot
+sudo visudo -c                                    # syntax OK?
+```
+(File me `ubuntu` ko apne username se badal lein agar alag ho.)
+
+## 3. Dashboard service chalu karein
+```bash
+sudo cp deploy/niftydash.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now niftydash.service
+systemctl status niftydash.service
+```
+Port kholna pad sakta hai (agar firewall on ho): `sudo ufw allow 8080/tcp`.
+Ab `http://<server-ip>:8080` par login (password se).
+
+## 4. ⚠️ HTTPS zaroori — password plain HTTP me na bheje
+Public IP par bina HTTPS ke password sniff ho sakta hai. Sabse aasaan: **Caddy** (auto-HTTPS).
+Ek domain chahiye (jaise `bot.example.com` -> server IP):
+```bash
+sudo apt install -y caddy
+# /etc/caddy/Caddyfile:
+#   bot.example.com {
+#       reverse_proxy 127.0.0.1:8080
+#   }
+sudo systemctl restart caddy
+```
+Phir `.env` me `DASHBOARD_HOST=127.0.0.1` kar dein (dashboard sirf localhost par sune, Caddy bahar HTTPS de).
+Domain na ho to kam se kam firewall se port 8080 apne IP tak hi kholें, ya SSH tunnel use karein.
+
+## Dashboard istemaal
+- **Green RUNNING / red STOPPED**, mode (PAPER/LIVE), aaj ka P&L, trades, loss-budget, clear cash.
+- **Open position**: entry/SL/target/LTP/unrealized P&L.
+- **▶ Start / ■ Stop** buttons. Stop par khuli position graceful square-off hoti hai (SIGTERM).
+- Recent trades table, last signal. Page har 3 sec me khud refresh hota hai.
