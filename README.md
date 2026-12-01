@@ -33,6 +33,24 @@ Signal आने पर Telegram पर alert आता है, जिसमे�
 ## PC बंद न हो
 Bot पूरे market time चलना चाहिए। Laptop sleep में न जाए, या फिर कोई सस्ता cloud VPS ले लें (static IP वाला, SEBI rule के लिए वही ठीक रहेगा)।
 
+## Web Dashboard (optional)
+एक password वाला web panel है (`dashboard.py`) जिससे bot को monitor + start/stop कर सकते हैं।
+
+**चलाना:** `.env` में `DASHBOARD_PASSWORD` (strong) और `DASHBOARD_SECRET` (कोई लंबा random string) भरें, फिर `python dashboard.py` → browser में `http://<ip>:8080` खोलें। Server पर systemd से चलाने की पूरी steps `deploy/DEPLOY.md` में हैं।
+
+**दिखता क्या है:** RUNNING/STOPPED, PAPER/LIVE, आज का P&L, trades, loss-budget, Groww clear cash, खुली position (entry/SL/target/LTP/unrealized P&L), last signal, recent trades। Page हर 3 sec में खुद refresh होता है।
+
+**Start/Stop:** ▶ Start / ■ Stop buttons bot को `systemctl` से चलाते/रोकते हैं। Stop करने पर खुली position पहले square-off होती है, फिर bot बंद होता है।
+
+**⚙ Settings (keys update):** Groww और Telegram keys यहीं से बदल सकते हैं।
+- **सिर्फ़ उसी key का `Change` box tick करें जिसे बदलना है** — बाक़ी keys को हाथ नहीं लगता। (यह browser autofill से गलती से दूसरी keys overwrite होने से बचाता है।)
+- मौजूदा value कभी दिखती नहीं (safety); save करने के लिए dashboard password फिर से डालना पड़ता है।
+- बदलने के बाद **Test Telegram** / **Test Groww login** से check करें, और bot को **Stop → Start** करें ताकि नई keys लग जाएं।
+
+**⚠️ Security:**
+- Public URL पर password plain HTTP में जाता है — इसे **HTTPS reverse proxy (Caddy/nginx)** के पीछे रखें (`deploy/DEPLOY.md` में Caddy की steps हैं)।
+- Browser को इस site के लिए password/autofill save करने से मना कर दें (address bar के key icon से), ताकि admin form में अपने‑आप कुछ न भरे।
+
 ## ज़रूरी सावधानियाँ
 - पहली बार live चलाते समय Groww app खुला रखें और देखते रहें कि order सही लगे, SL लगा या नहीं।
 - अगर Telegram पर "🚨 EXIT FILL NAHI HUA" आए, तो Groww app से position **खुद तुरंत** बंद करें।
