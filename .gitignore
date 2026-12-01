@@ -1,0 +1,11 @@
+# Secrets — kabhi commit mat karein
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Bot ke output / data files
+nifty_5min.csv
+nifty_synth.csv
+backtest_trades.csv

@@ -1,0 +1,19 @@
+[Unit]
+Description=Nifty Options Semi-Auto Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# --- ye 3 lines apne server ke hisaab se badlein ---
+User=ubuntu
+WorkingDirectory=/home/ubuntu/nifty_bot
+ExecStart=/home/ubuntu/nifty_bot/.venv/bin/python bot.py
+# bot 15:15 par position band karke 15:30 par khud exit ho jaata hai.
+# agar beech me crash ho to 10 sec baad dubara chalu:
+Restart=on-failure
+RestartSec=10
+# .env WorkingDirectory me hona chahiye (config.py usi se keys padhta hai)
+
+[Install]
+WantedBy=multi-user.target

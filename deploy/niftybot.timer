@@ -1,0 +1,13 @@
+[Unit]
+Description=Roz subah 09:10 IST par Nifty bot chalu karo (Mon-Fri)
+
+[Timer]
+# 09:10 Asia/Kolkata. (systemd v240+ me TZ suffix chalta hai — Ubuntu 20.04+ OK.)
+# Agar purana systemd ho to: server ka timezone IST karein aur suffix hata dein,
+#   ya UTC time likhein (09:10 IST = 03:40 UTC).
+OnCalendar=Mon..Fri 09:10 Asia/Kolkata
+Persistent=false
+Unit=niftybot.service
+
+[Install]
+WantedBy=timers.target
