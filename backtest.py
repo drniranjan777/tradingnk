@@ -1,13 +1,13 @@
 """
-Backtest (andaza) — pichhle ~3 mahine ke Nifty 5-min data par strategy kaisi chali.
+Backtest (estimate) — how the strategy would have done on the last ~3 months of Nifty 5-min data.
 
-Option ka purana premium data nahi milta, isliye andaza:
-  option premium ka badlav ≈ delta (0.5) × Nifty ka move
-  Theta (time decay), IV badlav, slippage aur charges SHAMIL NAHI hain -> asli result isse kharab hoga.
+Historical option premium data isn't available, so it's an approximation:
+  change in option premium ≈ delta (0.5) × Nifty's move
+  Theta (time decay), IV changes, slippage and charges are NOT included -> real results would be worse.
 
-Chalayein:
-  python backtest.py                 # Groww se data laayega (API login chahiye)
-  python backtest.py nifty_5min.csv  # apni CSV (columns: time,open,high,low,close)
+Run:
+  python backtest.py                 # fetches data from Groww (needs API login)
+  python backtest.py nifty_5min.csv  # your own CSV (columns: time,open,high,low,close)
 """
 import sys
 from datetime import timedelta
@@ -17,20 +17,20 @@ import pandas as pd
 import config
 import strategy
 
-# Windows console (cp1252) par ₹ jaise characters print karne par crash na ho
+# Avoid a crash when printing characters like ₹ on a Windows console (cp1252)
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
     pass
 
-ASSUMED_PREMIUM = 150     # ATM weekly premium ka andaza (₹)
+ASSUMED_PREMIUM = 150     # assumed ATM weekly premium (₹)
 DELTA = 0.5
 QTY = config.FALLBACK_LOT_SIZE * config.LOTS
-COST_PER_TRADE = 60       # brokerage + taxes ka mota andaza (₹)
+COST_PER_TRADE = 60       # rough estimate of brokerage + taxes (₹)
 
 
 def fetch_from_groww(days=85):
-    config.require_secrets()   # Groww login ke liye keys chahiye (CSV do to zaroorat nahi)
+    config.require_secrets()   # keys are needed for Groww login (not needed if you pass a CSV)
     from groww_client import Groww, now_ist, candles_to_df, candle_interval_token
     api = Groww()
     end, frames = now_ist(), []
@@ -73,7 +73,7 @@ def run(df: pd.DataFrame):
         if not side:
             i += 1
             continue
-        # agli candle ke open par entry
+        # entry at the next candle's open
         j, d = i + 1, (1 if side == "CALL" else -1)
         entry = df.iloc[j].open
         stop, target, result = entry - d * sl_pts, entry + d * tgt_pts, None
@@ -86,7 +86,7 @@ def run(df: pd.DataFrame):
             if hi >= t:
                 result = (target, "TARGET"); break
             if hi >= e + trail_pts and d * stop < e:
-                stop = entry                          # SL cost par
+                stop = entry                          # SL to cost
             if c.mins >= h(config.SQUARE_OFF):
                 result = (c.close, "SQUAREOFF"); break
             j += 1
@@ -105,17 +105,17 @@ def run(df: pd.DataFrame):
 
 def report(t: pd.DataFrame):
     if t.empty:
-        print("Koi trade nahi bana.")
+        print("No trades generated.")
         return
     wins = t[t.pnl_rs > 0]
     eq = t.pnl_rs.cumsum()
     print(t.to_string(index=False))
-    print("\n========= SUMMARY (andaza) =========")
+    print("\n========= SUMMARY (estimate) =========")
     print(f"Trades: {len(t)} | Win rate: {len(wins)/len(t)*100:.1f}%")
     print(f"Total P&L: ₹{t.pnl_rs.sum():,.0f} | Avg/trade: ₹{t.pnl_rs.mean():,.0f}")
     print(f"Max drawdown: ₹{(eq.cummax() - eq).max():,.0f}")
     print(t.exit.value_counts().to_string())
-    print("Yaad rahe: theta decay aur slippage shamil nahi — asli P&L kam hoga.")
+    print("Remember: theta decay and slippage not included — real P&L will be lower.")
 
 
 if __name__ == "__main__":

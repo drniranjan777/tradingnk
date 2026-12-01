@@ -1,8 +1,8 @@
-# Dashboard (user 'ubuntu') ko sirf niftybot service start/stop/status karne de — aur kuch nahi.
+# Let the dashboard (user 'ubuntu') only start/stop/status the niftybot service — nothing else.
 # Install:
-#   which systemctl          # path confirm karein (aam taur par /usr/bin/systemctl)
+#   which systemctl          # confirm the path (usually /usr/bin/systemctl)
 #   sudo cp deploy/niftybot-sudoers /etc/sudoers.d/niftybot
 #   sudo chmod 440 /etc/sudoers.d/niftybot
 #   sudo visudo -c           # syntax check
-# 'ubuntu' ko apne username se badlein agar alag ho.
+# Change 'ubuntu' to your username if it's different.
 ubuntu ALL=(root) NOPASSWD: /usr/bin/systemctl start niftybot.service, /usr/bin/systemctl stop niftybot.service, /usr/bin/systemctl status niftybot.service

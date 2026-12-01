@@ -1,12 +1,12 @@
-# NSE trading holidays — ek date per line, format YYYY-MM-DD
-# In dino par bot chalu nahi hoga (chhutti maan kar turant exit).
-# Weekend (Sat/Sun) apne aap skip hote hain — unhe yahan likhne ki zaroorat nahi.
+# NSE trading holidays — one date per line, format YYYY-MM-DD
+# On these days the bot will not run (treats it as a holiday and exits immediately).
+# Weekends (Sat/Sun) are skipped automatically — no need to list them here.
 #
-# ⚠️ Ye list KHAALI hai. NSE ki official holiday list se har saal ki dates bharein:
+# ⚠️ This list is EMPTY. Fill in each year's dates from NSE's official holiday list:
 #    https://www.nseindia.com/  (Resources > Holidays > Trading)
-# Jo date nahi bhari, us din bot chalu to hoga par market band hone par
-# candles na milne se khud idle reh kar exit ho jayega (nuksan nahi, bas bekaar chalega).
+# For any date not listed, the bot will still start, but with the market closed it
+# gets no candles and simply idles then exits (no harm, just a wasted run).
 #
-# Example (apni list se replace karein):
+# Example (replace with your own list):
 # 2027-01-26
 # 2027-03-11

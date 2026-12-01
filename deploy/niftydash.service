@@ -5,13 +5,13 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# --- apne server ke hisaab se badlein ---
+# --- edit to match your server ---
 User=ubuntu
 WorkingDirectory=/home/ubuntu/nifty_bot
 ExecStart=/home/ubuntu/nifty_bot/.venv/bin/python dashboard.py
 Restart=on-failure
 RestartSec=5
-# dashboard ko bot start/stop karne ke liye sudo chahiye -> /etc/sudoers.d/niftybot (DEPLOY.md dekhein)
+# the dashboard needs sudo to start/stop the bot -> /etc/sudoers.d/niftybot (see DEPLOY.md)
 
 [Install]
 WantedBy=multi-user.target

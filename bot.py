@@ -1,9 +1,9 @@
 """
 Nifty options semi-auto bot.
-Signal aata hai -> Telegram par alert + button -> aap ✅ dabate ho tabhi order lagta hai.
-Exit (SL / target / trailing / 3:15 square-off) bot khud karta hai aur aapko batata hai.
+A signal arrives -> Telegram alert + buttons -> the order is placed only when you tap ✅.
+Exits (SL / target / trailing / 3:15 square-off) are handled by the bot, which notifies you.
 
-Chalane ke liye:  python bot.py   (market khulne se pehle, ~9:10 par)
+To run:  python bot.py   (before the market opens, ~9:10)
 """
 import json
 import os
@@ -22,7 +22,7 @@ TRADES_PATH = os.path.join(_HERE, "trades.jsonl")
 
 
 def market_closed_today():
-    """Weekend ya NSE holiday (nse_holidays.txt me listed) -> (True, reason)."""
+    """Weekend or NSE holiday (listed in nse_holidays.txt) -> (True, reason)."""
     d = now_ist().date()
     if d.weekday() >= 5:
         return True, "weekend"
@@ -50,17 +50,17 @@ def minutes_now():
 class Bot:
     def __init__(self):
         self.api = Groww()
-        self.pos = None             # khuli position ka dict
+        self.pos = None             # open position dict
         self.trades = 0
         self.day_pnl = 0.0
         self.last_candle_time = None
         self.expiry_day = self.api.is_expiry_day()
-        mode = "📝 PAPER MODE (asli order nahi)" if config.PAPER_MODE else "🔴 LIVE MODE"
-        tg.send(f"🤖 Nifty bot start hua — {mode}\n"
+        mode = "📝 PAPER MODE (no real orders)" if config.PAPER_MODE else "🔴 LIVE MODE"
+        tg.send(f"🤖 Nifty bot started — {mode}\n"
                 f"Strategy: 5-min EMA {config.EMA_FAST}/{config.EMA_SLOW} + RSI\n"
                 f"SL {int(config.SL_PCT*100)}% | Target {int(config.TARGET_PCT*100)}% | "
                 f"Max {config.MAX_TRADES_PER_DAY} trades | Max loss ₹{config.MAX_DAILY_LOSS_RS}"
-                + ("\n⚠️ Aaj expiry day hai" if self.expiry_day else ""))
+                + ("\n⚠️ Today is expiry day" if self.expiry_day else ""))
         self.started = now_ist()
         self.last_ltp = None
         self.last_signal = None
@@ -121,7 +121,7 @@ class Bot:
             return
         last_t = df["time"].iloc[-1]
         if last_t == self.last_candle_time:
-            return                      # nayi candle abhi bani nahi
+            return                      # new candle not formed yet
         self.last_candle_time = last_t
         side, reason = strategy.get_signal(df)
         self.last_signal = {"time": last_t.strftime("%H:%M"), "side": side, "reason": reason}
@@ -130,8 +130,8 @@ class Bot:
             self.propose_trade(side, reason)
 
     def remaining_loss_budget(self):
-        """Aaj aur kitna loss le sakte hain. Profit se budget nahi badhta,
-        pehle liye gaye loss se kam ho jaata hai."""
+        """How much more loss is allowed today. Profit does not raise the budget;
+        losses already taken reduce it."""
         return config.MAX_DAILY_LOSS_RS + min(self.day_pnl, 0.0)
 
     def propose_trade(self, side, reason):
@@ -144,18 +144,18 @@ class Bot:
         prem = c["ltp"]
 
         if prem <= 0 or prem > config.MAX_PREMIUM_RS:
-            tg.send(f"ℹ️ {side} signal tha par premium ₹{prem} limit se bahar — skip")
+            tg.send(f"ℹ️ {side} signal but premium ₹{prem} is outside the limit — skip")
             return
         sl, tgt = tick(prem * (1 - config.SL_PCT)), tick(prem * (1 + config.TARGET_PCT))
         risk, reward = (prem - sl) * qty, (tgt - prem) * qty
 
-        # Risk guard: is ek trade ka max possible loss (SL hit) aaj ke bache hue
-        # loss-budget se zyada na ho. Warna ek hi SL daily max loss paar kar sakta hai.
+        # Risk guard: one trade's max possible loss (SL hit) must not exceed today's
+        # remaining loss budget. Otherwise a single SL could blow past the daily max loss.
         budget = self.remaining_loss_budget()
         if risk > budget:
-            tg.send(f"ℹ️ {side} signal tha par is trade ka risk ₹{risk:,.0f} > aaj ka bacha "
-                    f"loss-budget ₹{budget:,.0f} — skip.\n"
-                    f"(Daily max loss ₹{config.MAX_DAILY_LOSS_RS}. Sasta contract ya chhota lot chahiye.)")
+            tg.send(f"ℹ️ {side} signal but this trade's risk ₹{risk:,.0f} > today's remaining "
+                    f"loss budget ₹{budget:,.0f} — skip.\n"
+                    f"(Daily max loss ₹{config.MAX_DAILY_LOSS_RS}. Need a cheaper contract or smaller lot.)")
             return
 
         emoji = "🟢" if side == "CALL" else "🔴"
@@ -167,12 +167,12 @@ class Bot:
                + (f"\nIV {c['iv']:.1f}% | Delta {c['delta']:.2f}" if c.get("iv") and c.get("delta") else ""))
 
         if not tg.ask_confirm(msg):
-            tg.send("❌ Skip kiya.")
+            tg.send("❌ Skipped.")
             return
 
         now_prem = self.api.option_ltp(c["symbol"])
         if abs(now_prem - prem) / prem > config.MAX_PRICE_DRIFT_PCT:
-            tg.send(f"⚠️ Premium ₹{prem} se ₹{now_prem} ho gaya (bahut hila) — trade skip.")
+            tg.send(f"⚠️ Premium moved ₹{prem} → ₹{now_prem} (too much) — skipping trade.")
             return
         self.enter(c["symbol"], qty, now_prem, side)
 
@@ -182,7 +182,7 @@ class Bot:
         ok, avg = self.api.wait_fill(oid, config.ENTRY_FILL_WAIT_SEC)
         if not ok:
             self.api.cancel(oid)
-            tg.send(f"⚠️ Entry order fill nahi hua, cancel kar diya ({symbol}).")
+            tg.send(f"⚠️ Entry order didn't fill, cancelled ({symbol}).")
             return
         entry = avg or ltp
         sl = tick(entry * (1 - config.SL_PCT))
@@ -191,7 +191,7 @@ class Bot:
                     "target": tick(entry * (1 + config.TARGET_PCT)), "sl_oid": sl_oid,
                     "side": side, "trailed": False}
         self.trades += 1
-        tg.send(f"✅ ENTRY: {symbol} x{qty} @ ₹{entry}\nSL ₹{sl} (exchange par laga) | "
+        tg.send(f"✅ ENTRY: {symbol} x{qty} @ ₹{entry}\nSL ₹{sl} (placed on exchange) | "
                 f"Target ₹{self.pos['target']}")
 
     # ---------------- exit ----------------
@@ -200,7 +200,7 @@ class Bot:
         ltp = self.api.option_ltp(p["symbol"])
         self.last_ltp = ltp
 
-        # Live: exchange wala SL hit hua?
+        # Live: did the exchange SL hit?
         if not config.PAPER_MODE:
             status, avg = self.api.order_state(p["sl_oid"])
             if status in {"EXECUTED", "COMPLETED", "COMPLETE", "FILLED"}:
@@ -213,13 +213,13 @@ class Bot:
         if minutes_now() >= hhmm(config.SQUARE_OFF):
             return self.close(ltp, "⏰ 3:15 square-off")
 
-        # Trailing: 25% profit par SL ko cost par
+        # Trailing: at 25% profit, move SL to cost (breakeven)
         if not p["trailed"] and ltp >= p["entry"] * (1 + config.TRAIL_AFTER_PCT):
             p["sl"] = tick(p["entry"])
             self.api.modify_stoploss(p["sl_oid"], p["symbol"], p["qty"], p["sl"])
             p["trailed"] = True
-            tg.send(f"🔒 SL cost par shift: ₹{p['sl']} (ab ye trade loss me nahi jayega*)\n"
-                    f"*gap/slippage ko chhod kar")
+            tg.send(f"🔒 SL moved to cost: ₹{p['sl']} (this trade won't go into loss now*)\n"
+                    f"*except for gap/slippage")
 
     def close(self, price, why, already_sold=False):
         p = self.pos
@@ -228,13 +228,13 @@ class Bot:
             oid = self.api.sell_limit(p["symbol"], p["qty"], tick(price * 0.99))
             ok, avg = self.api.wait_fill(oid, 20)
             if not ok:
-                # thoda aur neeche try karo
+                # try a bit lower
                 self.api.cancel(oid)
                 ltp = self.api.option_ltp(p["symbol"])
                 oid = self.api.sell_limit(p["symbol"], p["qty"], tick(ltp * 0.97))
                 ok, avg = self.api.wait_fill(oid, 20)
                 if not ok:
-                    tg.send(f"🚨 EXIT FILL NAHI HUA — {p['symbol']} Groww app se turant khud band karein!")
+                    tg.send(f"🚨 EXIT NOT FILLED — close {p['symbol']} yourself in the Groww app immediately!")
                     return
             price = avg or price
         pnl = (price - p["entry"]) * p["qty"]
@@ -243,16 +243,16 @@ class Bot:
         self.pos = None
         self.last_ltp = None
         tg.send(f"{why}\n{p['symbol']} exit @ ₹{price:.2f}\nTrade P&L: ₹{pnl:,.0f} | "
-                f"Aaj ka P&L: ₹{self.day_pnl:,.0f} (charges alag)")
+                f"Today P&L: ₹{self.day_pnl:,.0f} (excl. charges)")
         if self.day_pnl <= -config.MAX_DAILY_LOSS_RS:
-            tg.send("⛔ Daily max loss limit — aaj ke liye naye trade band.")
+            tg.send("⛔ Daily max loss limit reached — no new trades today.")
 
     # ---------------- loop ----------------
     def _request_stop(self, *_):
         self._stop = True
 
     def run(self):
-        # SIGTERM (systemctl stop / dashboard) ya Ctrl+C par graceful stop: position square-off
+        # On SIGTERM (systemctl stop / dashboard) or Ctrl+C: graceful stop -> square off position
         for sig in (signal.SIGTERM, signal.SIGINT):
             try:
                 signal.signal(sig, self._request_stop)
@@ -261,7 +261,7 @@ class Bot:
         while True:
             try:
                 if self._stop:
-                    tg.send("🛑 Manual STOP mila — band kar rahe hain.")
+                    tg.send("🛑 Manual STOP received — shutting down.")
                     if self.pos:
                         self.close(self.api.option_ltp(self.pos["symbol"]), "🛑 Manual STOP — square-off")
                     break
@@ -279,13 +279,13 @@ class Bot:
             self._save_state()
             time.sleep(config.POLL_SEC)
         self._save_state(running=False)
-        tg.send(f"📊 Din khatam. Trades: {self.trades} | P&L: ₹{self.day_pnl:,.0f} (charges alag)")
+        tg.send(f"📊 Day over. Trades: {self.trades} | P&L: ₹{self.day_pnl:,.0f} (excl. charges)")
 
 
 if __name__ == "__main__":
     closed, why = market_closed_today()
     if closed:
-        print(f"{now_ist():%Y-%m-%d} market band ({why}) — bot aaj nahi chala.")
+        print(f"{now_ist():%Y-%m-%d} market closed ({why}) — bot did not run today.")
         raise SystemExit(0)
-    config.require_secrets()   # .env me keys bhari hain ya nahi, pehle check
+    config.require_secrets()   # check that keys are present in .env first
     Bot().run()

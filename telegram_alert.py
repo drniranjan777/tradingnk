@@ -1,4 +1,4 @@
-"""Telegram alerts + Confirm/Skip buttons (sirf 'requests' library use hoti hai)."""
+"""Telegram alerts + Confirm/Skip buttons (uses only the 'requests' library)."""
 import time
 
 import requests
@@ -9,7 +9,7 @@ _last_update_id = None
 
 
 def _api():
-    # token har call par config se lete hain, taaki dashboard se badalne par turant chale
+    # read the token from config on each call, so a change from the dashboard applies at once
     return f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}"
 
 
@@ -26,7 +26,7 @@ def send(text: str, buttons=None):
 
 
 def _drain_old_updates():
-    """Purane button clicks ignore karne ke liye."""
+    """Ignore old button clicks."""
     global _last_update_id
     try:
         r = requests.get(f"{_api()}/getUpdates", params={"timeout": 0}, timeout=10).json()
@@ -37,13 +37,13 @@ def _drain_old_updates():
 
 
 def ask_confirm(text: str, timeout_sec: int = None) -> bool:
-    """Message bhejo, '✅ Trade lo' / '❌ Skip' ka wait karo. Timeout = Skip."""
+    """Send the message, wait for '✅ Take trade' / '❌ Skip'. Timeout = Skip."""
     global _last_update_id
     timeout_sec = timeout_sec or config.CONFIRM_TIMEOUT_SEC
     _drain_old_updates()
     token = str(int(time.time()))
-    send(text + f"\n\n⏳ {timeout_sec} sec me jawab dein",
-         buttons=[{"text": "✅ Trade lo", "callback_data": f"yes:{token}"},
+    send(text + f"\n\n⏳ reply within {timeout_sec} sec",
+         buttons=[{"text": "✅ Take trade", "callback_data": f"yes:{token}"},
                   {"text": "❌ Skip", "callback_data": f"no:{token}"}])
 
     deadline = time.time() + timeout_sec
@@ -67,5 +67,5 @@ def ask_confirm(text: str, timeout_sec: int = None) -> bool:
             requests.post(f"{_api()}/answerCallbackQuery",
                           json={"callback_query_id": cq["id"]}, timeout=10)
             return action == "yes"
-    send("⌛ Time out — trade skip kiya.")
+    send("⌛ Timed out — trade skipped.")
     return False

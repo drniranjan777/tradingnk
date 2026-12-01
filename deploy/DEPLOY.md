@@ -1,11 +1,11 @@
-# Ubuntu server par deploy (systemd)
+# Deploy on an Ubuntu server (systemd)
 
-Bot ko roz subah 09:10 IST par apne aap chalu karna hai, aur 3:30 par ye khud band ho jaata hai.
-Neeche steps Ubuntu (20.04 / 22.04 / 24.04) ke liye hain.
+The bot should start by itself every morning at 09:10 IST, and it exits on its own at 3:30.
+The steps below are for Ubuntu (20.04 / 22.04 / 24.04).
 
-> ⚠️ **Static IP:** Groww API (SEBI algo rules) ke liye aapko server ka **fixed public IP**
-> Groww ki API settings me register karna pad sakta hai. Live jaane se pehle ye zaroor check karein.
-> India region (jaise Mumbai) ka VPS lena behtar — latency kam, compliance aasaan.
+> ⚠️ **Static IP:** For the Groww API (SEBI algo rules) you may need to register the server's
+> **fixed public IP** in Groww's API settings. Be sure to check this before going live.
+> A VPS in an India region (e.g. Mumbai) is better — lower latency, easier compliance.
 
 ---
 
@@ -13,36 +13,36 @@ Neeche steps Ubuntu (20.04 / 22.04 / 24.04) ke liye hain.
 
 ```bash
 sudo apt update && sudo apt install -y python3 python3-venv python3-pip git
-# code server par laayein (git clone, ya apne PC se scp)
+# get the code onto the server (git clone, or scp from your PC)
 cd ~/nifty_bot
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## 2. Keys (.env) — kabhi git me nahi
+## 2. Keys (.env) — never in git
 
 ```bash
 cp .env.example .env
-nano .env            # apni asli Groww + Telegram keys bharein
-chmod 600 .env       # sirf aap padh sakein
+nano .env            # fill in your real Groww + Telegram keys
+chmod 600 .env       # readable only by you
 ```
-`.env` bot ke **WorkingDirectory** me hi rakhein (config.py wahi se keys padhta hai).
-Safety: pehle `PAPER_MODE=true` hi rakhein.
+Keep `.env` in the bot's **WorkingDirectory** (config.py reads the keys from there).
+Safety: keep `PAPER_MODE=true` at first.
 
-## 3. Ek baar test — sab theek hai?
+## 3. Quick test — is everything OK?
 
 ```bash
 . .venv/bin/activate
 python -c "import config; config.require_secrets(); print('keys OK')"
-python bot.py        # market hours me: alerts aane chahiye. Ctrl+C se roken.
+python bot.py        # during market hours: alerts should arrive. Stop with Ctrl+C.
 ```
-(Chhutti/weekend ho to ye turant "market band" bol kar exit karega — ye theek hai.)
+(On a holiday/weekend it exits immediately saying "market closed" — that's expected.)
 
 ## 4. systemd service + timer
 
-`deploy/niftybot.service` aur `deploy/niftybot.timer` me `User`, `WorkingDirectory`,
-`ExecStart` ko apne path ke hisaab se **edit** karein (default: user `ubuntu`, path `/home/ubuntu/nifty_bot`).
+In `deploy/niftybot.service` and `deploy/niftybot.timer`, **edit** `User`, `WorkingDirectory`
+and `ExecStart` to match your paths (default: user `ubuntu`, path `/home/ubuntu/nifty_bot`).
 
 ```bash
 sudo cp deploy/niftybot.service /etc/systemd/system/
@@ -53,73 +53,73 @@ sudo systemctl enable --now niftybot.timer
 
 Check:
 ```bash
-systemctl status niftybot.timer     # agli baar kab chalega
+systemctl status niftybot.timer     # when it runs next
 systemctl list-timers niftybot*     # schedule
 ```
 
-## 5. Aaj abhi manually chalu/test karna ho
+## 5. To start/test it manually right now
 
 ```bash
-sudo systemctl start niftybot.service      # abhi chalu (market hours me)
-journalctl -u niftybot.service -f          # live logs dekho
-sudo systemctl stop niftybot.service       # rokna ho to
+sudo systemctl start niftybot.service      # start now (during market hours)
+journalctl -u niftybot.service -f          # watch live logs
+sudo systemctl stop niftybot.service       # to stop
 ```
 
 ## 6. Holidays
 
-- **Weekend** apne aap skip (timer sirf Mon–Fri chalta hai, aur bot bhi khud check karta hai).
-- **NSE holidays**: project root ke `nse_holidays.txt` me dates bharein (YYYY-MM-DD).
-  Un dino bot chalu hoke turant exit ho jayega. List NSE ki official site se har saal update karein.
+- **Weekends** are skipped automatically (the timer runs Mon–Fri only, and the bot also checks).
+- **NSE holidays**: add the dates (YYYY-MM-DD) in `nse_holidays.txt` at the project root.
+  On those days the bot starts and exits immediately. Update the list each year from NSE's official site.
 
-## 7. Zaroori baatein
+## 7. Things to keep in mind
 
-- **Paper pehle**: server par bhi 2–3 hafte `PAPER_MODE=true` chalayein, phir hi `false`.
-- **Live monitoring**: `journalctl -u niftybot.service` logs; errors/exits Telegram par bhi aate hain.
-  Agar "🚨 EXIT FILL NAHI HUA" aaye to Groww app se position **khud turant** band karein.
-- **Token**: har subah naya login apne aap hota hai (bot start par) — daily token expiry ki tension nahi.
-- **Keys rotate**: deploy se pehle Groww key + Telegram token naye bana lein (purane kahin paste ho chuke ho to).
-- **systemd purana** (v240 se neeche) ho to timer me `Asia/Kolkata` suffix na chale — tab server ka
-  timezone IST karein (`sudo timedatectl set-timezone Asia/Kolkata`) aur suffix hata dein.
+- **Paper first**: on the server too, run `PAPER_MODE=true` for 2–3 weeks before `false`.
+- **Live monitoring**: `journalctl -u niftybot.service` logs; errors/exits also come to Telegram.
+  If "🚨 EXIT NOT FILLED" arrives, close the position **yourself, immediately** from the Groww app.
+- **Token**: a fresh login happens automatically every morning (on bot start) — no daily-token-expiry worries.
+- **Rotate keys**: before deploying, generate new Groww key + Telegram token (if the old ones were pasted somewhere).
+- **Old systemd** (below v240) doesn't support the `Asia/Kolkata` suffix in the timer — in that case set the
+  server timezone to IST (`sudo timedatectl set-timezone Asia/Kolkata`) and remove the suffix.
 
 ---
 
 # Web dashboard (optional)
 
-Monitoring + start/stop panel. `dashboard.py` = Flask app jo `state.json` (bot likhta hai) aur
-live Groww account padh kar dikhata hai, aur bot ko systemctl se start/stop karta hai.
+Monitoring + start/stop panel. `dashboard.py` is a Flask app that reads `state.json` (written by the bot)
+and the live Groww account, and starts/stops the bot via systemctl.
 
-## 1. Password + secret set karein (.env)
+## 1. Set a password + secret (.env)
 ```bash
-# STRONG password (public URL par rahega). SECRET koi lamba random string.
+# STRONG password (it will be on a public URL). SECRET = any long random string.
 python3 - <<'PY'
 import secrets; print("DASHBOARD_SECRET=", secrets.token_hex(32), sep="")
 PY
-nano .env   # DASHBOARD_PASSWORD=... aur upar wala DASHBOARD_SECRET=... bharein
+nano .env   # fill in DASHBOARD_PASSWORD=... and the DASHBOARD_SECRET=... from above
 ```
-`DASHBOARD_PASSWORD` khaali hua to dashboard chalu hi nahi hoga (safety).
+If `DASHBOARD_PASSWORD` is empty the dashboard won't run (safety).
 
-## 2. Dashboard ko bot start/stop karne de (sudoers)
+## 2. Let the dashboard start/stop the bot (sudoers)
 ```bash
-which systemctl                                   # path check (aam taur par /usr/bin/systemctl)
+which systemctl                                   # check the path (usually /usr/bin/systemctl)
 sudo cp deploy/niftybot-sudoers /etc/sudoers.d/niftybot
 sudo chmod 440 /etc/sudoers.d/niftybot
 sudo visudo -c                                    # syntax OK?
 ```
-(File me `ubuntu` ko apne username se badal lein agar alag ho.)
+(In the file, change `ubuntu` to your username if it's different.)
 
-## 3. Dashboard service chalu karein
+## 3. Start the dashboard service
 ```bash
 sudo cp deploy/niftydash.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now niftydash.service
 systemctl status niftydash.service
 ```
-Port kholna pad sakta hai (agar firewall on ho): `sudo ufw allow 8080/tcp`.
-Ab `http://<server-ip>:8080` par login (password se).
+You may need to open the port (if a firewall is on): `sudo ufw allow 8080/tcp`.
+Now log in (with the password) at `http://<server-ip>:8080`.
 
-## 4. ⚠️ HTTPS zaroori — password plain HTTP me na bheje
-Public IP par bina HTTPS ke password sniff ho sakta hai. Sabse aasaan: **Caddy** (auto-HTTPS).
-Ek domain chahiye (jaise `bot.example.com` -> server IP):
+## 4. ⚠️ HTTPS is required — don't send the password over plain HTTP
+On a public IP, without HTTPS the password can be sniffed. Easiest: **Caddy** (auto-HTTPS).
+You need a domain (e.g. `bot.example.com` -> server IP):
 ```bash
 sudo apt install -y caddy
 # /etc/caddy/Caddyfile:
@@ -128,11 +128,11 @@ sudo apt install -y caddy
 #   }
 sudo systemctl restart caddy
 ```
-Phir `.env` me `DASHBOARD_HOST=127.0.0.1` kar dein (dashboard sirf localhost par sune, Caddy bahar HTTPS de).
-Domain na ho to kam se kam firewall se port 8080 apne IP tak hi kholें, ya SSH tunnel use karein.
+Then set `DASHBOARD_HOST=127.0.0.1` in `.env` (the dashboard listens on localhost only; Caddy serves HTTPS outside).
+If you have no domain, at least restrict port 8080 in the firewall to your own IP, or use an SSH tunnel.
 
-## Dashboard istemaal
-- **Green RUNNING / red STOPPED**, mode (PAPER/LIVE), aaj ka P&L, trades, loss-budget, clear cash.
+## Using the dashboard
+- **Green RUNNING / red STOPPED**, mode (PAPER/LIVE), today's P&L, trades, loss budget, clear cash.
 - **Open position**: entry/SL/target/LTP/unrealized P&L.
-- **▶ Start / ■ Stop** buttons. Stop par khuli position graceful square-off hoti hai (SIGTERM).
-- Recent trades table, last signal. Page har 3 sec me khud refresh hota hai.
+- **▶ Start / ■ Stop** buttons. On Stop, any open position is squared off gracefully (SIGTERM).
+- Recent trades table, last signal. The page refreshes itself every 3 sec.

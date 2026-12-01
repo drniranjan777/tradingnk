@@ -5,18 +5,18 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# --- ye 3 lines apne server ke hisaab se badlein ---
+# --- edit these 3 lines to match your server ---
 User=ubuntu
 WorkingDirectory=/home/ubuntu/nifty_bot
 ExecStart=/home/ubuntu/nifty_bot/.venv/bin/python bot.py
-# bot 15:15 par position band karke 15:30 par khud exit ho jaata hai.
-# agar beech me crash ho to 10 sec baad dubara chalu:
+# the bot squares off at 15:15 and exits on its own at 15:30.
+# if it crashes mid-session, restart after 10 sec:
 Restart=on-failure
 RestartSec=10
-# "stop" par bot ko graceful square-off ka time do (SIGTERM -> position band -> exit):
+# on "stop", give the bot time for a graceful square-off (SIGTERM -> close position -> exit):
 KillSignal=SIGTERM
 TimeoutStopSec=120
-# .env WorkingDirectory me hona chahiye (config.py usi se keys padhta hai)
+# .env must be in WorkingDirectory (config.py reads the keys from there)
 
 [Install]
 WantedBy=multi-user.target

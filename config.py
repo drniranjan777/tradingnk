@@ -1,9 +1,9 @@
 """
-Saari settings yahan hain. Pehle yahi file edit karein.
+All settings live here. Edit this file first.
 
-SECRETS (API keys, Telegram token) yahan NAHI likhne — woh `.env` file me jaate hain.
-`.env.example` ko copy karke `.env` banayein aur usme apni keys bharein.
-`.env` kabhi kisi ko mat bhejein / git me commit mat karein (.gitignore me pehle se hai).
+SECRETS (API keys, Telegram token) do NOT go here — they go in the `.env` file.
+Copy `.env.example` to `.env` and fill in your keys there.
+Never share `.env` or commit it to git (it is already in .gitignore).
 """
 import os
 from pathlib import Path
@@ -12,8 +12,8 @@ ENV_PATH = Path(__file__).with_name(".env")
 
 
 def _load_dotenv():
-    """Chhota, bina-dependency .env loader. config.py ke bagal wali `.env` padhta hai.
-    Asli OS environment variable ko priority milti hai (.env usko override nahi karta)."""
+    """Tiny, dependency-free .env loader. Reads the `.env` next to config.py.
+    A real OS environment variable takes priority (.env does not override it)."""
     if not ENV_PATH.exists():
         return
     for raw in ENV_PATH.read_text(encoding="utf-8").splitlines():
@@ -35,29 +35,29 @@ def _env(name, default=""):
 
 
 # ---------------- Groww API (from .env) ----------------
-# Groww Cloud > API Keys page se banayein. TOTP flow sabse aasaan hai (roz approve nahi karna padta).
-GROWW_API_KEY = _env("GROWW_API_KEY")        # TOTP token (ya API key)
-GROWW_TOTP_SECRET = _env("GROWW_TOTP_SECRET")   # TOTP secret. API key+secret flow ho to neeche wala bharein
-GROWW_API_SECRET = _env("GROWW_API_SECRET")     # sirf API key + secret flow ke liye
+# Create on the Groww Cloud > API Keys page. The TOTP flow is easiest (no daily approval).
+GROWW_API_KEY = _env("GROWW_API_KEY")        # TOTP token (or API key)
+GROWW_TOTP_SECRET = _env("GROWW_TOTP_SECRET")   # TOTP secret. For the API key+secret flow, fill the one below instead
+GROWW_API_SECRET = _env("GROWW_API_SECRET")     # only for the API key + secret flow
 
 # ---------------- Telegram alerts (from .env) ----------------
-# @BotFather se bot banayein -> token milega. Bot ko ek message bhejein, phir README dekh kar chat id nikalein.
+# Create a bot via @BotFather -> you get a token. Send the bot a message, then get the chat id (see README).
 TELEGRAM_BOT_TOKEN = _env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = _env("TELEGRAM_CHAT_ID")
-CONFIRM_TIMEOUT_SEC = 90          # itne second me confirm nahi kiya to trade skip
+CONFIRM_TIMEOUT_SEC = 90          # if not confirmed within this many seconds, skip the trade
 
 # ---------------- Web dashboard (optional) ----------------
-# Monitoring + start/stop panel. Password .env me rakhein.
-DASHBOARD_PASSWORD = _env("DASHBOARD_PASSWORD")       # login password (khaali = dashboard band)
-DASHBOARD_SECRET = _env("DASHBOARD_SECRET")           # session cookie secret (koi lamba random string)
-DASHBOARD_HOST = _env("DASHBOARD_HOST", "0.0.0.0")    # 0.0.0.0 = public; 127.0.0.1 = sirf localhost
+# Monitoring + start/stop panel. Keep the password in .env.
+DASHBOARD_PASSWORD = _env("DASHBOARD_PASSWORD")       # login password (empty = dashboard disabled)
+DASHBOARD_SECRET = _env("DASHBOARD_SECRET")           # session cookie secret (any long random string)
+DASHBOARD_HOST = _env("DASHBOARD_HOST", "0.0.0.0")    # 0.0.0.0 = public; 127.0.0.1 = localhost only
 DASHBOARD_PORT = int(_env("DASHBOARD_PORT", "8080"))
-# systemd service name jise dashboard start/stop karega (deploy/niftybot.service)
+# systemd service name the dashboard will start/stop (deploy/niftybot.service)
 BOT_SERVICE = _env("BOT_SERVICE", "niftybot.service")
 
 # ---------------- Mode ----------------
-# True = PAPER TRADING (koi asli order nahi lagega). Kam se kam 2-3 hafte paper mode me chalayein.
-# Safety: default PAPER. Live jaane ke liye .env me PAPER_MODE=false karein (ya yahan False).
+# True = PAPER TRADING (no real orders placed). Run in paper mode for at least 2-3 weeks.
+# Safety: default is PAPER. To go live, set PAPER_MODE=false in .env (or False here).
 PAPER_MODE = _env("PAPER_MODE", "true").strip().lower() not in ("false", "0", "no", "off")
 
 _PLACEHOLDERS = {"", "YOUR_TOTP_TOKEN", "YOUR_TOTP_SECRET",
@@ -65,8 +65,8 @@ _PLACEHOLDERS = {"", "YOUR_TOTP_TOKEN", "YOUR_TOTP_SECRET",
 
 
 def require_secrets():
-    """Bot start hone se pehle check: zaroori keys .env me bhari hain ya nahi.
-    Khaali / placeholder mile to saaf error dega (growwapi ka cryptic crash nahi)."""
+    """Before the bot starts, check that the required keys are present in .env.
+    If any are empty/placeholder, give a clear error (not growwapi's cryptic crash)."""
     needs_groww_secret = GROWW_TOTP_SECRET if not GROWW_API_SECRET else GROWW_API_SECRET
     checks = {
         "GROWW_API_KEY": GROWW_API_KEY,
@@ -77,33 +77,33 @@ def require_secrets():
     missing = [name for name, val in checks.items() if str(val).strip() in _PLACEHOLDERS]
     if missing:
         raise SystemExit(
-            "❌ Ye keys .env file me nahi bhari: " + ", ".join(missing) + "\n"
-            "   Theek karein: .env.example ko copy karke .env banayein, phir apni keys bharein.\n"
+            "❌ These keys are not set in the .env file: " + ", ".join(missing) + "\n"
+            "   Fix: copy .env.example to .env, then fill in your keys.\n"
             "   (Windows:  copy .env.example .env )")
 
 
-# ---------------- .env update (dashboard admin ke liye) ----------------
-# Sirf ye keys dashboard se badli ja sakti hain (safety).
+# ---------------- .env update (for the dashboard admin) ----------------
+# Only these keys can be changed from the dashboard (safety).
 WRITABLE_KEYS = ("GROWW_API_KEY", "GROWW_TOTP_SECRET", "GROWW_API_SECRET",
                  "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 
 
 def key_status():
-    """Har writable key 'set hai ya nahi' (value kabhi expose nahi karte)."""
+    """For each writable key, whether it is 'set' or not (the value is never exposed)."""
     return {k: (str(globals().get(k, "")).strip() not in _PLACEHOLDERS) for k in WRITABLE_KEYS}
 
 
 def update_env(updates: dict):
-    """.env me di gayi keys update/add karo (baaki lines + comments waise hi rahein),
-    aur is live process ki config bhi turant update karo. Value kabhi log nahi karte.
-    Sirf WRITABLE_KEYS allowed. Newline injection se bachne ke liye value saaf karte hain."""
+    """Update/add the given keys in .env (other lines + comments stay as they are),
+    and also update this live process's config immediately. The value is never logged.
+    Only WRITABLE_KEYS are allowed. Values are sanitized to prevent newline injection."""
     clean = {}
     for k, v in updates.items():
         if k not in WRITABLE_KEYS:
-            raise ValueError(f"'{k}' update allowed nahi hai")
+            raise ValueError(f"updating '{k}' is not allowed")
         v = str(v).replace("\r", " ").replace("\n", " ").strip()
         if v == "":
-            continue                      # khaali field = us key ko haath mat lagao
+            continue                      # empty field = leave that key untouched
         clean[k] = v
     if not clean:
         return []
@@ -126,10 +126,10 @@ def update_env(updates: dict):
     Path(tmp).write_text("\n".join(out) + "\n", encoding="utf-8")
     os.replace(tmp, ENV_PATH)
     try:
-        os.chmod(ENV_PATH, 0o600)         # sirf owner padh sake
+        os.chmod(ENV_PATH, 0o600)         # owner-only read
     except Exception:
         pass
-    # live process update (next bot restart tak bot process purani keys use karega)
+    # update the live process (the bot process keeps old keys until it restarts)
     for k, v in clean.items():
         os.environ[k] = v
         globals()[k] = v
@@ -140,32 +140,32 @@ CANDLE_MINUTES = 5
 EMA_FAST = 9
 EMA_SLOW = 21
 RSI_PERIOD = 14
-RSI_CALL_MIN = 55                 # CALL ke liye RSI isse upar
-RSI_PUT_MAX = 45                  # PUT ke liye RSI isse neeche
-MIN_EMA_GAP_POINTS = 3            # fast/slow EMA ka gap kam se kam itna (sideways filter)
+RSI_CALL_MIN = 55                 # for CALL, RSI must be above this
+RSI_PUT_MAX = 45                  # for PUT, RSI must be below this
+MIN_EMA_GAP_POINTS = 3            # minimum fast/slow EMA gap (sideways filter)
 
 # ---------------- Timing (IST) ----------------
-ENTRY_START = "09:30"             # pehle 15 min ka shor-sharaba chhod dete hain
-ENTRY_END = "14:30"               # iske baad naya trade nahi
-EXPIRY_DAY_ENTRY_END = "13:00"    # expiry wale din jaldi band
-SQUARE_OFF = "15:15"              # khuli position yahan zaroor band
+ENTRY_START = "09:30"             # skip the noisy first 15 minutes
+ENTRY_END = "14:30"               # no new trades after this
+EXPIRY_DAY_ENTRY_END = "13:00"    # stop earlier on expiry day
+SQUARE_OFF = "15:15"              # any open position is force-closed here
 
 # ---------------- Contract selection ----------------
-STRIKE_STEP = 50                  # Nifty strikes 50 ke gap me
-STRIKE_OFFSET = 0                 # 0 = ATM, 1 = ek strike ITM, -1 = ek strike OTM
-SKIP_EXPIRY_DAY_CONTRACT = True   # expiry ke din agle hafte ka contract lo (theta/gamma risk kam)
-LOTS = 1                          # kitne lot. Lot size Groww instrument list se automatic aata hai
-FALLBACK_LOT_SIZE = 65            # agar lot size na mile tab (NSE badalta rehta hai, check karte rahein)
+STRIKE_STEP = 50                  # Nifty strikes are 50 apart
+STRIKE_OFFSET = 0                 # 0 = ATM, 1 = one strike ITM, -1 = one strike OTM
+SKIP_EXPIRY_DAY_CONTRACT = True   # on expiry day, take next week's contract (less theta/gamma risk)
+LOTS = 1                          # number of lots. Lot size comes automatically from the Groww instrument list
+FALLBACK_LOT_SIZE = 65            # used if lot size isn't found (NSE changes it; keep checking)
 
 # ---------------- Risk management ----------------
-SL_PCT = 0.25                     # premium 25% gira to exit
-TARGET_PCT = 0.50                 # premium 50% badha to exit (1:2 risk-reward)
-TRAIL_AFTER_PCT = 0.25            # premium 25% upar jaane par SL ko entry (cost) par le aao
+SL_PCT = 0.25                     # exit if premium drops 25%
+TARGET_PCT = 0.50                 # exit if premium rises 50% (1:2 risk-reward)
+TRAIL_AFTER_PCT = 0.25            # when premium is 25% up, move SL to entry (cost)
 MAX_TRADES_PER_DAY = 2
-MAX_DAILY_LOSS_RS = 3000          # din ka loss isse zyada hua to bot naye trade band kar dega
-MAX_PREMIUM_RS = 400              # isse mehenga premium ho to trade skip
-MAX_PRICE_DRIFT_PCT = 0.10        # alert aur confirm ke beech premium 10% se zyada hila to skip
+MAX_DAILY_LOSS_RS = 3000          # if the day's loss exceeds this, the bot stops taking new trades
+MAX_PREMIUM_RS = 400              # skip the trade if the premium is pricier than this
+MAX_PRICE_DRIFT_PCT = 0.10        # if premium moves >10% between alert and confirm, skip
 ENTRY_LIMIT_BUFFER_PCT = 0.01     # entry limit price = LTP + 1%
-ENTRY_FILL_WAIT_SEC = 30          # itne second me fill nahi hua to order cancel
+ENTRY_FILL_WAIT_SEC = 30          # if not filled within this many seconds, cancel the order
 
-POLL_SEC = 5                      # kitni der me price check karein
+POLL_SEC = 5                      # how often to check the price

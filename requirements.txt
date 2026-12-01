@@ -2,4 +2,4 @@ growwapi
 pyotp
 pandas
 requests
-flask        # sirf web dashboard (dashboard.py) ke liye
+flask        # only for the web dashboard (dashboard.py)

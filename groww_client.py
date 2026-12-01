@@ -1,4 +1,4 @@
-"""Groww API wrapper. PAPER_MODE me orders simulate hote hain, data asli aata hai."""
+"""Groww API wrapper. In PAPER_MODE orders are simulated; market data is real."""
 import time
 from datetime import datetime, timedelta, date
 from zoneinfo import ZoneInfo
@@ -30,7 +30,7 @@ def now_ist() -> datetime:
 
 
 def tick(price: float) -> float:
-    """Option price ko 0.05 ke tick me round karo."""
+    """Round the option price to the 0.05 tick."""
     return round(round(price / 0.05) * 0.05, 2)
 
 
@@ -49,7 +49,7 @@ class Groww:
 
     # ---------- market data ----------
     def nifty_candles_today(self) -> pd.DataFrame:
-        """Aaj ki sirf CLOSED 5-min candles (pichhle din ki bhi, taaki EMA warm-up ho)."""
+        """Only today's CLOSED 5-min candles (plus prior days, so the EMA warms up)."""
         end = now_ist()
         start = end - timedelta(days=4)
         resp = self.g.get_historical_candles(
@@ -82,12 +82,12 @@ class Groww:
         return df[m].copy()
 
     def pick_expiry(self) -> str:
-        """Sabse paas wali expiry (YYYY-MM-DD). Expiry ke din agle wali, agar config kahe."""
+        """Nearest expiry (YYYY-MM-DD). On expiry day, the next one if config says so."""
         today = now_ist().date()
         try:
             exp = sorted({pd.to_datetime(x).date() for x in self.nifty_options()["expiry_date"].dropna()})
         except Exception as e:
-            print(f"[warn] instrument list se expiry nahi mili ({e}); agla Tuesday maan rahe hain")
+            print(f"[warn] couldn't get expiry from the instrument list ({e}); assuming next Tuesday")
             exp = [today + timedelta(days=(1 - today.weekday()) % 7 + 7 * k) for k in range(2)]
         exp = [d for d in exp if d >= today]
         if config.SKIP_EXPIRY_DAY_CONTRACT and exp and exp[0] == today and len(exp) > 1:
@@ -117,7 +117,7 @@ class Groww:
         node = strikes.get(str(strike)) or strikes.get(strike) or strikes.get(f"{strike}.0") \
             or strikes.get(float(strike))
         if not node:
-            raise ValueError(f"Strike {strike} option chain me nahi mila")
+            raise ValueError(f"Strike {strike} not found in the option chain")
         leg = node["CE" if side == "CALL" else "PE"]
         return {"symbol": leg["trading_symbol"], "ltp": float(leg["ltp"]),
                 "oi": leg.get("open_interest"), "iv": (leg.get("greeks") or {}).get("iv"),
@@ -149,8 +149,8 @@ class Groww:
         return self._place(symbol, qty, self.g.TRANSACTION_TYPE_SELL, self.g.ORDER_TYPE_LIMIT, price=price)
 
     def sell_stoploss(self, symbol, qty, trigger):
-        """Exchange par SL-limit order (bot band ho jaye tab bhi protection rahe).
-        Options me SL-M allowed nahi hai, isliye limit thoda neeche rakhte hain."""
+        """SL-limit order on the exchange (protection stays even if the bot stops).
+        SL-M isn't allowed for options, so we keep the limit a bit lower."""
         return self._place(symbol, qty, self.g.TRANSACTION_TYPE_SELL, self.g.ORDER_TYPE_STOP_LOSS,
                            price=max(0.05, trigger * 0.90), trigger=trigger)
 
@@ -195,14 +195,14 @@ def candles_to_df(candles, drop_open_candle=False) -> pd.DataFrame:
     cols = ["time", "open", "high", "low", "close"]
     if not candles:
         return pd.DataFrame(columns=cols)
-    # Har row ke pehle 5 field: ts, open, high, low, close (naye API me row me 7 field aate hain)
+    # First 5 fields of each row: ts, open, high, low, close (the new API returns 7 fields per row)
     df = pd.DataFrame([row[:5] for row in candles], columns=["ts", "open", "high", "low", "close"])
 
     if pd.api.types.is_numeric_dtype(df["ts"]):
-        # purana format: epoch seconds (UTC) -> IST
+        # old format: epoch seconds (UTC) -> IST
         df["time"] = pd.to_datetime(df["ts"], unit="s", utc=True).dt.tz_convert(IST)
     else:
-        # naya format: ISO string, IST local time (bina timezone ke)
+        # new format: ISO string, IST local time (no timezone)
         t = pd.to_datetime(df["ts"])
         df["time"] = t.dt.tz_localize(IST) if t.dt.tz is None else t.dt.tz_convert(IST)
 
@@ -210,7 +210,7 @@ def candles_to_df(candles, drop_open_candle=False) -> pd.DataFrame:
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df = df.dropna(subset=["close"]).sort_values("time").reset_index(drop=True)
     if drop_open_candle:
-        # jo candle abhi bani hi rahi hai use hata do
+        # drop the candle that is still forming
         cutoff = now_ist() - timedelta(minutes=config.CANDLE_MINUTES)
         df = df[df["time"] <= cutoff]
     return df[cols].reset_index(drop=True)

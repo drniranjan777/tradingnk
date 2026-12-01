@@ -2,13 +2,13 @@
 Web dashboard for the Nifty bot — monitor + start/stop.
 
 - Password login (config.DASHBOARD_PASSWORD, from .env).
-- Reads state.json (bot likhta hai) for live status/position/P&L.
+- Reads state.json (written by the bot) for live status/position/P&L.
 - Groww account (margin/positions) best-effort live fetch.
 - Start/Stop bot via `sudo systemctl start/stop <BOT_SERVICE>` (Linux server).
 
-Chalane ke liye:  python dashboard.py
-⚠️ Public URL par password plain-HTTP me jaata hai — HTTPS reverse proxy (Caddy/nginx)
-   ke peeche rakhein. DEPLOY.md dekhein.
+To run:  python dashboard.py
+⚠️ On a public URL the password travels over plain HTTP — put it behind an HTTPS
+   reverse proxy (Caddy/nginx). See DEPLOY.md.
 """
 import hmac
 import json
@@ -23,7 +23,7 @@ import config
 _HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_PATH = os.path.join(_HERE, "state.json")
 TRADES_PATH = os.path.join(_HERE, "trades.jsonl")
-STALE_SEC = 30            # state itne sec purana ho to bot ko "stale/stopped" maano
+STALE_SEC = 30            # if state is older than this many sec, treat bot as stale/stopped
 
 app = Flask(__name__)
 app.secret_key = config.DASHBOARD_SECRET or os.urandom(32)
@@ -109,7 +109,7 @@ def login():
     err = ""
     if request.method == "POST":
         if locked:
-            err = "Bahut galat tries — thodi der baad try karein."
+            err = "Too many wrong attempts — try again shortly."
         elif _check_password(request.form.get("password", "")):
             session.permanent = True
             session["auth"] = True
@@ -118,7 +118,7 @@ def login():
         else:
             cnt += 1
             _login_fails[ip] = (cnt, time.time() + (60 if cnt >= 5 else 0))
-            err = "Galat password."
+            err = "Wrong password."
     return render_template_string(LOGIN_HTML, err=err, locked=locked)
 
 
@@ -133,7 +133,7 @@ def index():
     if not _authed():
         return redirect(url_for("login"))
     if not config.DASHBOARD_PASSWORD:
-        return "DASHBOARD_PASSWORD .env me set nahi hai — dashboard band.", 503
+        return "DASHBOARD_PASSWORD not set in .env — dashboard disabled.", 503
     return render_template_string(DASH_HTML, csrf=_csrf())
 
 
@@ -179,9 +179,9 @@ def settings():
             abort(400, "bad csrf")
         if not _check_password(request.form.get("confirm_pw", "")):
             return render_template_string(SETTINGS_HTML, status=config.key_status(),
-                                          csrf=_csrf(), msg="❌ Dashboard password galat — kuch nahi badla.")
-        # SIRF wahi keys jinhe user ne 'Change' tick kiya (wo fields hi submit hote hain).
-        # Disabled fields form me aate hi nahi -> browser autofill galti se kuch overwrite nahi karega.
+                                          csrf=_csrf(), msg="❌ Wrong dashboard password — nothing changed.")
+        # Only the keys the user ticked 'Change' for are submitted (others stay disabled).
+        # Disabled fields aren't sent at all -> browser autofill can't overwrite anything by mistake.
         fields = {k: request.form[k] for k in config.WRITABLE_KEYS if k in request.form}
         try:
             updated = config.update_env(fields)
@@ -190,10 +190,10 @@ def settings():
                                           csrf=_csrf(), msg=f"❌ {e}")
         global _groww
         _groww = None
-        _acct_cache.update(ts=0, data=None)   # nayi keys agli fetch par
-        msg = ("✅ Update ho gaya: " + ", ".join(updated) +
-               ". Bot ko naye keys ke liye RESTART karein (Stop phir Start).") if updated \
-            else "Kuch change nahi — jo key badalni ho uska 'Change' tick karke value daalein."
+        _acct_cache.update(ts=0, data=None)   # new keys on next fetch
+        msg = ("✅ Updated: " + ", ".join(updated) +
+               ". RESTART the bot for the new keys to take effect (Stop then Start).") if updated \
+            else "Nothing changed — tick 'Change' on a key and enter its new value."
         return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg=msg)
     return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg="")
 
@@ -204,8 +204,8 @@ def test_telegram():
     if request.form.get("csrf") != session.get("csrf"):
         abort(400)
     import telegram_alert as tg
-    mid = tg.send("✅ Dashboard test — Telegram keys sahi hain.")
-    return jsonify(ok=bool(mid), msg=(f"bhej diya (id {mid})" if mid else "fail — token/chat id check karein"))
+    mid = tg.send("✅ Dashboard test — Telegram keys are working.")
+    return jsonify(ok=bool(mid), msg=(f"sent (id {mid})" if mid else "failed — check token/chat id"))
 
 
 @app.route("/settings/test-groww", methods=["POST"])
@@ -218,7 +218,7 @@ def test_groww():
     _acct_cache.update(ts=0, data=None)
     a = account(ttl=0) or {}
     ok = not a.get("error")
-    return jsonify(ok=ok, msg="login OK, account mil gaya" if ok else f"fail: {a.get('error')}")
+    return jsonify(ok=ok, msg="login OK, account fetched" if ok else f"failed: {a.get('error')}")
 
 
 # ---------------- templates ----------------
@@ -251,9 +251,9 @@ a{color:#6ea8fe}</style>
 <h1>🤖 Nifty Bot Dashboard <span id=mode class=pill></span> <span id=run class=pill></span>
  <span style="float:right;font-size:13px"><a href="/settings">⚙ settings</a> &nbsp; <a href="/logout">logout</a></span></h1>
 <div class=row>
- <div class=card><div class=k>Aaj P&L</div><div class="v" id=pnl>—</div></div>
+ <div class=card><div class=k>Today P&L</div><div class="v" id=pnl>—</div></div>
  <div class=card><div class=k>Trades</div><div class="v" id=tr>—</div></div>
- <div class=card><div class=k>Loss budget bacha</div><div class="v" id=bud>—</div></div>
+ <div class=card><div class=k>Loss budget left</div><div class="v" id=bud>—</div></div>
  <div class=card><div class=k>Clear cash</div><div class="v" id=cash>—</div></div>
 </div>
 <div class=card style="margin-top:12px"><div class=k>Open position</div><div id=pos>—</div></div>
@@ -274,7 +274,7 @@ async function tick(){
  const s=r.state;
  const mode=document.getElementById('mode');
  const run=document.getElementById('run');
- if(!s){document.getElementById('upd').textContent='state.json nahi mila — bot kabhi chala hi nahi?';return;}
+ if(!s){document.getElementById('upd').textContent='state.json not found — has the bot run yet?';return;}
  mode.textContent=s.mode; mode.className='pill '+(s.mode=='PAPER'?'paper':'live');
  run.textContent=s._alive?'RUNNING':'STOPPED'; run.className='pill '+(s._alive?'on':'off');
  document.getElementById('pnl').innerHTML='<span class="'+cls(s.day_pnl)+'">'+money(s.day_pnl)+'</span>';
@@ -286,16 +286,16 @@ async function tick(){
  document.getElementById('pos').innerHTML = p ?
    (p.side+' '+p.symbol+' ×'+p.qty+'<br>Entry ₹'+p.entry+' | SL ₹'+p.sl+' | Target ₹'+p.target+
     '<br>LTP '+(p.ltp==null?'—':'₹'+p.ltp)+' | uP&L <span class="'+cls(p.upnl)+'">'+money(p.upnl)+'</span>'+
-    (p.trailed?' | 🔒 trailed':'')) : '<span class=muted>koi position nahi</span>';
+    (p.trailed?' | 🔒 trailed':'')) : '<span class=muted>No open position</span>';
  const sg=s.last_signal;
  document.getElementById('sig').innerHTML = sg ? (sg.time+' — '+(sg.side||'no signal')+'<br><span class=muted>'+(sg.reason||'')+'</span>') : '—';
  const tb=r.trades||[];
  document.getElementById('trades').innerHTML = tb.length ? ('<table><tr><th>Time</th><th>Side</th><th>Symbol</th><th>Exit</th><th>P&L</th></tr>'+
-   tb.map(t=>'<tr><td>'+(t.time||'').slice(11,16)+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.reason+'</td><td class="'+cls(t.pnl)+'">'+money(t.pnl)+'</td></tr>').join('')+'</table>') : '<span class=muted>abhi koi trade nahi</span>';
+   tb.map(t=>'<tr><td>'+(t.time||'').slice(11,16)+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.reason+'</td><td class="'+cls(t.pnl)+'">'+money(t.pnl)+'</td></tr>').join('')+'</table>') : '<span class=muted>No trades yet</span>';
  document.getElementById('upd').textContent='updated '+(s._age_sec==null?'?':s._age_sec+'s ago')+' • service '+r.service;
 }
 async function ctl(action){
- if(action=='stop' && !confirm('Bot stop karein? Khuli position square-off ho jayegi.')) return;
+ if(action=='stop' && !confirm('Stop the bot? Any open position will be squared off.')) return;
  document.getElementById('ctlmsg').textContent='...';
  const fd=new FormData(); fd.append('action',action); fd.append('csrf',csrf);
  try{const r=await (await fetch('/control',{method:'POST',body:fd})).json();
@@ -318,8 +318,8 @@ button{padding:9px 16px;border:0;border-radius:8px;color:#fff;font-weight:600;cu
 .save{background:#2d6cdf}.test{background:#444;margin-right:8px}
 .msg{margin-top:12px;font-size:14px}.muted{color:#8b93a7;font-size:12px}</style>
 <h1>⚙ Settings — API keys <span style="float:right;font-size:13px"><a href="/">← dashboard</a></span></h1>
-<p class=muted>Sirf jo key BADALNI ho uska <b>Change</b> tick karein — baaki keys waise hi rahengi.
-Maujooda value kabhi dikhai nahi deti (safety). Save ke liye dashboard password zaroori hai.</p>
+<p class=muted>Tick <b>Change</b> only on the key you want to edit — every other key stays as it is.
+The current value is never shown (safety). You must re-enter the dashboard password to save.</p>
 <div class=msg>{{msg}}</div>
 <form method=post class=card autocomplete=off>
  <input type=hidden name=csrf value="{{csrf}}">
@@ -333,19 +333,19 @@ Maujooda value kabhi dikhai nahi deti (safety). Save ke liye dashboard password 
      {% if status[k] %}<span class=set>✓ set</span>{% else %}<span class=unset>— not set</span>{% endif %}
    </label>
    <input id="in_{{k}}" type="{{'password' if secret else 'text'}}" name="{{k}}" disabled
-          autocomplete="new-password" placeholder="pehle Change tick karein">
+          autocomplete="new-password" placeholder="tick Change first">
  {% endfor %}
  <label>Confirm: dashboard password</label>
- <input type=password name=confirm_pw autocomplete="new-password" placeholder="apna dashboard password">
+ <input type=password name=confirm_pw autocomplete="new-password" placeholder="your dashboard password">
  <button class=save>Save keys</button>
 </form>
 <script>
 function tog(cb,k){var i=document.getElementById('in_'+k); i.disabled=!cb.checked;
-  if(cb.checked){i.value='';i.placeholder='nayi value dalein';i.focus();}
-  else{i.value='';i.placeholder='pehle Change tick karein';}}
+  if(cb.checked){i.value='';i.placeholder='enter new value';i.focus();}
+  else{i.value='';i.placeholder='tick Change first';}}
 </script>
 <div class=card>
- <div class=muted>Save karne ke baad test karein:</div>
+ <div class=muted>After saving, test:</div>
  <button class=test onclick="t('test-telegram')">Test Telegram</button>
  <button class=test onclick="t('test-groww')">Test Groww login</button>
  <span class=msg id=tmsg></span>
@@ -363,6 +363,6 @@ async function t(ep){
 
 if __name__ == "__main__":
     if not config.DASHBOARD_PASSWORD:
-        raise SystemExit("DASHBOARD_PASSWORD .env me set karein (dashboard iske bina nahi chalega).")
+        raise SystemExit("Set DASHBOARD_PASSWORD in .env (the dashboard won't run without it).")
     print(f"Dashboard http://{config.DASHBOARD_HOST}:{config.DASHBOARD_PORT}  (service: {config.BOT_SERVICE})")
     app.run(host=config.DASHBOARD_HOST, port=config.DASHBOARD_PORT)

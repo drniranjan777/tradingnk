@@ -1,9 +1,9 @@
 """
-Strategy: Nifty 5-minute EMA crossover + RSI filter (sirf option BUYING, risk limited).
+Strategy: Nifty 5-minute EMA crossover + RSI filter (option BUYING only, limited risk).
 
-CALL signal: 9 EMA, 21 EMA ko neeche se upar cross kare, close dono EMA ke upar ho, RSI > 55
-PUT signal : 9 EMA, 21 EMA ko upar se neeche cross kare, close dono EMA ke neeche ho, RSI < 45
-Sirf poori bani (closed) candle par signal check hota hai.
+CALL signal: 9 EMA crosses above 21 EMA, close above both EMAs, RSI > 55
+PUT signal : 9 EMA crosses below 21 EMA, close below both EMAs, RSI < 45
+Signals are checked only on fully formed (closed) candles.
 """
 import pandas as pd
 
@@ -31,11 +31,11 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def get_signal(df: pd.DataFrame):
-    """df = sirf closed candles (columns: time, open, high, low, close).
+    """df = closed candles only (columns: time, open, high, low, close).
     Return: ("CALL"|"PUT"|None, reason_text)"""
     min_bars = config.EMA_SLOW + 5
     if len(df) < min_bars:
-        return None, f"Kam candles ({len(df)}/{min_bars})"
+        return None, f"Too few candles ({len(df)}/{min_bars})"
 
     d = add_indicators(df)
     cur, prev = d.iloc[-1], d.iloc[-2]
@@ -59,5 +59,5 @@ def get_signal(df: pd.DataFrame):
 def pick_strike(spot: float, side: str) -> int:
     atm = int(round(spot / config.STRIKE_STEP) * config.STRIKE_STEP)
     shift = config.STRIKE_OFFSET * config.STRIKE_STEP
-    # ITM: CALL ke liye neeche strike, PUT ke liye upar strike
+    # ITM: lower strike for CALL, higher strike for PUT
     return atm - shift if side == "CALL" else atm + shift
