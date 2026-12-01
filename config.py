@@ -8,14 +8,15 @@ SECRETS (API keys, Telegram token) yahan NAHI likhne — woh `.env` file me jaat
 import os
 from pathlib import Path
 
+ENV_PATH = Path(__file__).with_name(".env")
+
 
 def _load_dotenv():
     """Chhota, bina-dependency .env loader. config.py ke bagal wali `.env` padhta hai.
     Asli OS environment variable ko priority milti hai (.env usko override nahi karta)."""
-    p = Path(__file__).with_name(".env")
-    if not p.exists():
+    if not ENV_PATH.exists():
         return
-    for raw in p.read_text(encoding="utf-8").splitlines():
+    for raw in ENV_PATH.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -79,6 +80,60 @@ def require_secrets():
             "❌ Ye keys .env file me nahi bhari: " + ", ".join(missing) + "\n"
             "   Theek karein: .env.example ko copy karke .env banayein, phir apni keys bharein.\n"
             "   (Windows:  copy .env.example .env )")
+
+
+# ---------------- .env update (dashboard admin ke liye) ----------------
+# Sirf ye keys dashboard se badli ja sakti hain (safety).
+WRITABLE_KEYS = ("GROWW_API_KEY", "GROWW_TOTP_SECRET", "GROWW_API_SECRET",
+                 "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+
+
+def key_status():
+    """Har writable key 'set hai ya nahi' (value kabhi expose nahi karte)."""
+    return {k: (str(globals().get(k, "")).strip() not in _PLACEHOLDERS) for k in WRITABLE_KEYS}
+
+
+def update_env(updates: dict):
+    """.env me di gayi keys update/add karo (baaki lines + comments waise hi rahein),
+    aur is live process ki config bhi turant update karo. Value kabhi log nahi karte.
+    Sirf WRITABLE_KEYS allowed. Newline injection se bachne ke liye value saaf karte hain."""
+    clean = {}
+    for k, v in updates.items():
+        if k not in WRITABLE_KEYS:
+            raise ValueError(f"'{k}' update allowed nahi hai")
+        v = str(v).replace("\r", " ").replace("\n", " ").strip()
+        if v == "":
+            continue                      # khaali field = us key ko haath mat lagao
+        clean[k] = v
+    if not clean:
+        return []
+
+    lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
+    seen, out = set(), []
+    for ln in lines:
+        s = ln.strip()
+        if s and not s.startswith("#") and "=" in s and s.split("=", 1)[0].strip() in clean:
+            key = s.split("=", 1)[0].strip()
+            out.append(f"{key}={clean[key]}")
+            seen.add(key)
+        else:
+            out.append(ln)
+    for k, v in clean.items():
+        if k not in seen:
+            out.append(f"{k}={v}")
+
+    tmp = str(ENV_PATH) + ".tmp"
+    Path(tmp).write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.replace(tmp, ENV_PATH)
+    try:
+        os.chmod(ENV_PATH, 0o600)         # sirf owner padh sake
+    except Exception:
+        pass
+    # live process update (next bot restart tak bot process purani keys use karega)
+    for k, v in clean.items():
+        os.environ[k] = v
+        globals()[k] = v
+    return list(clean.keys())
 
 # ---------------- Strategy: 5-min EMA crossover + RSI ----------------
 CANDLE_MINUTES = 5

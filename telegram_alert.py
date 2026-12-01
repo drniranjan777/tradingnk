@@ -5,8 +5,12 @@ import requests
 
 import config
 
-API = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}"
 _last_update_id = None
+
+
+def _api():
+    # token har call par config se lete hain, taaki dashboard se badalne par turant chale
+    return f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}"
 
 
 def send(text: str, buttons=None):
@@ -14,7 +18,7 @@ def send(text: str, buttons=None):
     if buttons:
         payload["reply_markup"] = {"inline_keyboard": [buttons]}
     try:
-        r = requests.post(f"{API}/sendMessage", json=payload, timeout=10)
+        r = requests.post(f"{_api()}/sendMessage", json=payload, timeout=10)
         return r.json().get("result", {}).get("message_id")
     except Exception as e:
         print(f"[Telegram error] {e}\n{text}")
@@ -25,7 +29,7 @@ def _drain_old_updates():
     """Purane button clicks ignore karne ke liye."""
     global _last_update_id
     try:
-        r = requests.get(f"{API}/getUpdates", params={"timeout": 0}, timeout=10).json()
+        r = requests.get(f"{_api()}/getUpdates", params={"timeout": 0}, timeout=10).json()
         for u in r.get("result", []):
             _last_update_id = u["update_id"]
     except Exception:
@@ -48,7 +52,7 @@ def ask_confirm(text: str, timeout_sec: int = None) -> bool:
         if _last_update_id is not None:
             params["offset"] = _last_update_id + 1
         try:
-            r = requests.get(f"{API}/getUpdates", params=params, timeout=20).json()
+            r = requests.get(f"{_api()}/getUpdates", params=params, timeout=20).json()
         except Exception:
             time.sleep(2)
             continue
@@ -60,7 +64,7 @@ def ask_confirm(text: str, timeout_sec: int = None) -> bool:
             action, _, t = cq.get("data", "").partition(":")
             if t != token:
                 continue
-            requests.post(f"{API}/answerCallbackQuery",
+            requests.post(f"{_api()}/answerCallbackQuery",
                           json={"callback_query_id": cq["id"]}, timeout=10)
             return action == "yes"
     send("⌛ Time out — trade skip kiya.")

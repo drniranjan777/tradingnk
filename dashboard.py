@@ -170,6 +170,55 @@ def control():
     return jsonify(ok=ok, action=action, msg=msg)
 
 
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    if not _authed():
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        if request.form.get("csrf") != session.get("csrf"):
+            abort(400, "bad csrf")
+        if not _check_password(request.form.get("confirm_pw", "")):
+            return render_template_string(SETTINGS_HTML, status=config.key_status(),
+                                          csrf=_csrf(), msg="❌ Dashboard password galat — kuch nahi badla.")
+        fields = {k: request.form.get(k, "") for k in config.WRITABLE_KEYS}
+        try:
+            updated = config.update_env(fields)
+        except Exception as e:
+            return render_template_string(SETTINGS_HTML, status=config.key_status(),
+                                          csrf=_csrf(), msg=f"❌ {e}")
+        global _groww
+        _groww = None
+        _acct_cache.update(ts=0, data=None)   # nayi keys agli fetch par
+        msg = ("✅ Update ho gaya: " + ", ".join(updated) +
+               ". Bot ko naye keys ke liye RESTART karein (Stop phir Start).") if updated \
+            else "Kuch change nahi (saare field khaali the)."
+        return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg=msg)
+    return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg="")
+
+
+@app.route("/settings/test-telegram", methods=["POST"])
+def test_telegram():
+    require_auth()
+    if request.form.get("csrf") != session.get("csrf"):
+        abort(400)
+    import telegram_alert as tg
+    mid = tg.send("✅ Dashboard test — Telegram keys sahi hain.")
+    return jsonify(ok=bool(mid), msg=(f"bhej diya (id {mid})" if mid else "fail — token/chat id check karein"))
+
+
+@app.route("/settings/test-groww", methods=["POST"])
+def test_groww():
+    require_auth()
+    if request.form.get("csrf") != session.get("csrf"):
+        abort(400)
+    global _groww
+    _groww = None
+    _acct_cache.update(ts=0, data=None)
+    a = account(ttl=0) or {}
+    ok = not a.get("error")
+    return jsonify(ok=ok, msg="login OK, account mil gaya" if ok else f"fail: {a.get('error')}")
+
+
 # ---------------- templates ----------------
 LOGIN_HTML = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Bot login</title><style>
@@ -198,7 +247,7 @@ button{padding:9px 16px;border:0;border-radius:8px;color:#fff;font-weight:600;cu
 .start{background:#1f8a4c}.stop{background:#c0392b}.muted{color:#8b93a7;font-size:12px}
 a{color:#6ea8fe}</style>
 <h1>🤖 Nifty Bot Dashboard <span id=mode class=pill></span> <span id=run class=pill></span>
- <a href="/logout" style="float:right;font-size:13px">logout</a></h1>
+ <span style="float:right;font-size:13px"><a href="/settings">⚙ settings</a> &nbsp; <a href="/logout">logout</a></span></h1>
 <div class=row>
  <div class=card><div class=k>Aaj P&L</div><div class="v" id=pnl>—</div></div>
  <div class=card><div class=k>Trades</div><div class="v" id=tr>—</div></div>
@@ -253,6 +302,54 @@ async function ctl(action){
  setTimeout(tick,1500);
 }
 tick(); setInterval(tick,3000);
+</script>"""
+
+SETTINGS_HTML = """<!doctype html><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Settings — Nifty Bot</title><style>
+body{background:#0f1115;color:#e6e6e6;font-family:system-ui,sans-serif;margin:0;padding:16px;max-width:620px;margin:auto}
+h1{font-size:18px}a{color:#6ea8fe}.card{background:#1a1d24;border-radius:12px;padding:16px;margin-top:12px}
+label{display:block;font-size:13px;color:#8b93a7;margin:12px 0 4px}
+.set{color:#49d98a}.unset{color:#ff6b6b}
+input{width:100%;padding:9px;border-radius:8px;border:1px solid #333;background:#0f1115;color:#fff;box-sizing:border-box}
+button{padding:9px 16px;border:0;border-radius:8px;color:#fff;font-weight:600;cursor:pointer;margin-top:12px}
+.save{background:#2d6cdf}.test{background:#444;margin-right:8px}
+.msg{margin-top:12px;font-size:14px}.muted{color:#8b93a7;font-size:12px}</style>
+<h1>⚙ Settings — API keys <span style="float:right;font-size:13px"><a href="/">← dashboard</a></span></h1>
+<p class=muted>Field khaali chhod do to wo key waise hi rahegi. Maujooda value kabhi dikhai nahi deti (safety).
+Save karte waqt apna dashboard password dalna zaroori hai.</p>
+<div class=msg>{{msg}}</div>
+<form method=post class=card>
+ <input type=hidden name=csrf value="{{csrf}}">
+ {% for k,label,secret in [
+   ("GROWW_API_KEY","Groww API key",True),
+   ("GROWW_TOTP_SECRET","Groww TOTP secret",True),
+   ("GROWW_API_SECRET","Groww API secret",True),
+   ("TELEGRAM_BOT_TOKEN","Telegram bot token",True),
+   ("TELEGRAM_CHAT_ID","Telegram chat id",False)] %}
+   <label>{{label}} —
+     {% if status[k] %}<span class=set>✓ set</span>{% else %}<span class=unset>— not set</span>{% endif %}
+   </label>
+   <input type="{{'password' if secret else 'text'}}" name="{{k}}" autocomplete="off"
+          placeholder="{{'nayi value dalein (khaali = na badlein)'}}">
+ {% endfor %}
+ <label>Confirm: dashboard password</label>
+ <input type=password name=confirm_pw autocomplete="off" placeholder="apna dashboard password">
+ <button class=save>Save keys</button>
+</form>
+<div class=card>
+ <div class=muted>Save karne ke baad test karein:</div>
+ <button class=test onclick="t('test-telegram')">Test Telegram</button>
+ <button class=test onclick="t('test-groww')">Test Groww login</button>
+ <span class=msg id=tmsg></span>
+</div>
+<script>
+async function t(ep){
+ document.getElementById('tmsg').textContent='...';
+ const fd=new FormData(); fd.append('csrf','{{csrf}}');
+ try{const r=await (await fetch('/settings/'+ep,{method:'POST',body:fd})).json();
+   document.getElementById('tmsg').textContent=(r.ok?'✓ ':'✗ ')+r.msg;}
+ catch(e){document.getElementById('tmsg').textContent='error';}
+}
 </script>"""
 
 
