@@ -180,7 +180,9 @@ def settings():
         if not _check_password(request.form.get("confirm_pw", "")):
             return render_template_string(SETTINGS_HTML, status=config.key_status(),
                                           csrf=_csrf(), msg="❌ Dashboard password galat — kuch nahi badla.")
-        fields = {k: request.form.get(k, "") for k in config.WRITABLE_KEYS}
+        # SIRF wahi keys jinhe user ne 'Change' tick kiya (wo fields hi submit hote hain).
+        # Disabled fields form me aate hi nahi -> browser autofill galti se kuch overwrite nahi karega.
+        fields = {k: request.form[k] for k in config.WRITABLE_KEYS if k in request.form}
         try:
             updated = config.update_env(fields)
         except Exception as e:
@@ -191,7 +193,7 @@ def settings():
         _acct_cache.update(ts=0, data=None)   # nayi keys agli fetch par
         msg = ("✅ Update ho gaya: " + ", ".join(updated) +
                ". Bot ko naye keys ke liye RESTART karein (Stop phir Start).") if updated \
-            else "Kuch change nahi (saare field khaali the)."
+            else "Kuch change nahi — jo key badalni ho uska 'Change' tick karke value daalein."
         return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg=msg)
     return render_template_string(SETTINGS_HTML, status=config.key_status(), csrf=_csrf(), msg="")
 
@@ -308,17 +310,18 @@ SETTINGS_HTML = """<!doctype html><meta name=viewport content="width=device-widt
 <title>Settings — Nifty Bot</title><style>
 body{background:#0f1115;color:#e6e6e6;font-family:system-ui,sans-serif;margin:0;padding:16px;max-width:620px;margin:auto}
 h1{font-size:18px}a{color:#6ea8fe}.card{background:#1a1d24;border-radius:12px;padding:16px;margin-top:12px}
-label{display:block;font-size:13px;color:#8b93a7;margin:12px 0 4px}
+label{display:block;font-size:13px;color:#c7ccd6;margin:14px 0 4px}
 .set{color:#49d98a}.unset{color:#ff6b6b}
-input{width:100%;padding:9px;border-radius:8px;border:1px solid #333;background:#0f1115;color:#fff;box-sizing:border-box}
+input:not([type=checkbox]){width:100%;padding:9px;border-radius:8px;border:1px solid #333;background:#0f1115;color:#fff;box-sizing:border-box}
+input:disabled{opacity:.45}.chg{width:auto;margin-right:6px;vertical-align:middle}
 button{padding:9px 16px;border:0;border-radius:8px;color:#fff;font-weight:600;cursor:pointer;margin-top:12px}
 .save{background:#2d6cdf}.test{background:#444;margin-right:8px}
 .msg{margin-top:12px;font-size:14px}.muted{color:#8b93a7;font-size:12px}</style>
 <h1>⚙ Settings — API keys <span style="float:right;font-size:13px"><a href="/">← dashboard</a></span></h1>
-<p class=muted>Field khaali chhod do to wo key waise hi rahegi. Maujooda value kabhi dikhai nahi deti (safety).
-Save karte waqt apna dashboard password dalna zaroori hai.</p>
+<p class=muted>Sirf jo key BADALNI ho uska <b>Change</b> tick karein — baaki keys waise hi rahengi.
+Maujooda value kabhi dikhai nahi deti (safety). Save ke liye dashboard password zaroori hai.</p>
 <div class=msg>{{msg}}</div>
-<form method=post class=card>
+<form method=post class=card autocomplete=off>
  <input type=hidden name=csrf value="{{csrf}}">
  {% for k,label,secret in [
    ("GROWW_API_KEY","Groww API key",True),
@@ -326,16 +329,21 @@ Save karte waqt apna dashboard password dalna zaroori hai.</p>
    ("GROWW_API_SECRET","Groww API secret",True),
    ("TELEGRAM_BOT_TOKEN","Telegram bot token",True),
    ("TELEGRAM_CHAT_ID","Telegram chat id",False)] %}
-   <label>{{label}} —
+   <label><input type=checkbox class=chg onchange="tog(this,'{{k}}')"> Change — {{label}}
      {% if status[k] %}<span class=set>✓ set</span>{% else %}<span class=unset>— not set</span>{% endif %}
    </label>
-   <input type="{{'password' if secret else 'text'}}" name="{{k}}" autocomplete="off"
-          placeholder="{{'nayi value dalein (khaali = na badlein)'}}">
+   <input id="in_{{k}}" type="{{'password' if secret else 'text'}}" name="{{k}}" disabled
+          autocomplete="new-password" placeholder="pehle Change tick karein">
  {% endfor %}
  <label>Confirm: dashboard password</label>
- <input type=password name=confirm_pw autocomplete="off" placeholder="apna dashboard password">
+ <input type=password name=confirm_pw autocomplete="new-password" placeholder="apna dashboard password">
  <button class=save>Save keys</button>
 </form>
+<script>
+function tog(cb,k){var i=document.getElementById('in_'+k); i.disabled=!cb.checked;
+  if(cb.checked){i.value='';i.placeholder='nayi value dalein';i.focus();}
+  else{i.value='';i.placeholder='pehle Change tick karein';}}
+</script>
 <div class=card>
  <div class=muted>Save karne ke baad test karein:</div>
  <button class=test onclick="t('test-telegram')">Test Telegram</button>
