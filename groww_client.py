@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from growwapi import GrowwAPI
+from growwapi.groww.exceptions import GrowwAPIAuthenticationException
 
 import config
 
@@ -34,8 +35,47 @@ def tick(price: float) -> float:
     return round(round(price / 0.05) * 0.05, 2)
 
 
+class _AuthRetryProxy:
+    """Transparent wrapper around the GrowwAPI client.
+
+    Groww access tokens expire mid-session, so any call can fail with
+    GrowwAPIAuthenticationException even though the credentials are still
+    valid. When that happens we fetch a fresh token once and retry the call,
+    so the bot self-heals instead of looping on "Authentication failed".
+    Non-callable attributes (EXCHANGE_NSE, SEGMENT_CASH, …) pass straight
+    through to the live client.
+    """
+
+    def __init__(self, owner: "Groww"):
+        self._owner = owner
+
+    def __getattr__(self, name):
+        attr = getattr(self._owner._api, name)
+        if not callable(attr):
+            return attr
+
+        def wrapped(*args, **kwargs):
+            try:
+                return attr(*args, **kwargs)
+            except GrowwAPIAuthenticationException:
+                print("[auth] Groww token expired/invalid — re-authenticating…")
+                self._owner._authenticate()   # raises if credentials are truly bad
+                # rebind to the method on the freshly authenticated client and retry once
+                return getattr(self._owner._api, name)(*args, **kwargs)
+
+        return wrapped
+
+
 class Groww:
     def __init__(self):
+        self._api = None
+        self._authenticate()
+        self.g = _AuthRetryProxy(self)
+        self._instruments = None
+        self._paper_id = 0
+
+    def _authenticate(self):
+        """(Re)acquire a Groww access token and build a fresh API client."""
         if config.GROWW_API_SECRET:
             token = GrowwAPI.get_access_token(api_key=config.GROWW_API_KEY,
                                               secret=config.GROWW_API_SECRET)
@@ -43,9 +83,7 @@ class Groww:
             import pyotp
             totp = pyotp.TOTP(config.GROWW_TOTP_SECRET).now()
             token = GrowwAPI.get_access_token(api_key=config.GROWW_API_KEY, totp=totp)
-        self.g = GrowwAPI(token)
-        self._instruments = None
-        self._paper_id = 0
+        self._api = GrowwAPI(token)
 
     # ---------- market data ----------
     def nifty_candles_today(self) -> pd.DataFrame:
